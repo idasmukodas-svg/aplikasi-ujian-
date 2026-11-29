@@ -679,9 +679,9 @@
 
   <!-- MODAL: EDIT UJIAN -->
   <div class="modal fade" id="modalEditUjian" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-dialog-scrollable">
       <div class="modal-content">
-        <form id="formEditUjian">
+        <form id="formEditUjian" class="d-flex flex-column h-100 overflow-hidden">
           <div class="modal-header">
             <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square me-2"></i>Edit Ujian</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -691,6 +691,19 @@
             <div class="mb-3">
               <label class="form-label fw-semibold">Judul Ujian / Materi</label>
               <input type="text" id="editJudulUjian" class="form-control" required>
+            </div>
+            <div class="mb-3">
+              <label class="form-label fw-semibold d-block">Target Kelas (Bisa Pilih &gt; 1)</label>
+              <div class="border rounded p-3 bg-light" style="max-height: 170px; overflow-y: auto;">
+                <div class="form-check mb-2">
+                  <input class="form-check-input" type="checkbox" id="checkEditKelasSemua" value="Semua">
+                  <label class="form-check-label fw-bold" for="checkEditKelasSemua">Semua Kelas</label>
+                </div>
+                <hr class="my-2">
+                <div id="containerCheckboxEditKelas">
+                  <!-- Checkbox dinamis rendered by app.js -->
+                </div>
+              </div>
             </div>
             <div class="mb-3">
               <label class="form-label fw-bold">Token Ujian</label>
@@ -958,7 +971,7 @@
   <!-- Bootstrap 5 Bundle JS -->
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
-  <!-- Sinkronisasi Checkbox "Semua Kelas" pada Modal Buat Ujian & Status Sakelar -->
+  <!-- Sinkronisasi Checkbox "Semua Kelas" pada Modal Buat & Edit Ujian & Status Sakelar -->
   <script>
     document.addEventListener("DOMContentLoaded", () => {
       const checkKelasSemua = document.getElementById("checkKelasSemua");
@@ -968,6 +981,16 @@
         containerCheckboxKelas.querySelectorAll("input.check-kelas-item").forEach(cb => {
           cb.checked = false;
           cb.disabled = checkKelasSemua.checked;
+        });
+      });
+
+      const checkEditKelasSemua = document.getElementById("checkEditKelasSemua");
+      const containerCheckboxEditKelas = document.getElementById("containerCheckboxEditKelas");
+      checkEditKelasSemua?.addEventListener("change", () => {
+        if (!containerCheckboxEditKelas) return;
+        containerCheckboxEditKelas.querySelectorAll("input.check-edit-kelas-item").forEach(cb => {
+          cb.checked = false;
+          cb.disabled = checkEditKelasSemua.checked;
         });
       });
     });
