@@ -330,6 +330,18 @@
         .replace(/\r\n|\r|\n/g, " ");
     }
 
+    function normalisasiNamaKelas(rawKelas) {
+      const s = String(rawKelas || "").trim().replace(/\s+/g, " ");
+      if (!s) return "";
+      const match = s.match(/^(XII|XI|X)\s*[.\-_:/\s]\s*(\d{1,2})$/i);
+      if (match) {
+        const tingkat = match[1].toUpperCase();
+        const nomor = match[2].padStart(2, "0");
+        return `${tingkat}.${nomor}`;
+      }
+      return s;
+    }
+
     function getStatusPesertaDocId(ujianId, nisn) {
       return `${sanitizeFsId(ujianId)}__${sanitizeFsId(nisn)}`;
     }
@@ -343,10 +355,53 @@
       return teks.replace(/\r\n|\r|\n/g, "<br>");
     }
 
-    function bersihkanGambarDirectLink(rawUrl) {
+    function ekstrakGoogleDriveId(rawUrl) {
       const val = String(rawUrl ?? "").trim();
-      if (!val || val.startsWith("data:image")) return "";
-      return /^https?:\/\//i.test(val) ? val : "";
+      if (!val) return "";
+
+      // Jika guru menempelkan ID file Google Drive murni (25+ karakter alfanumerik/dash/underscore)
+      if (/^[a-zA-Z0-9_-]{20,}$/.test(val)) {
+        return val;
+      }
+
+      const patterns = [
+        /\/file\/d\/([a-zA-Z0-9_-]+)/i,
+        /\/d\/([a-zA-Z0-9_-]+)/i,
+        /[?&]id=([a-zA-Z0-9_-]+)/i,
+        /\/thumbnail\?id=([a-zA-Z0-9_-]+)/i,
+        /\/uc\?.*id=([a-zA-Z0-9_-]+)/i
+      ];
+
+      if (/drive\.google\.com|docs\.google\.com|lh3\.googleusercontent\.com/i.test(val)) {
+        for (const re of patterns) {
+          const m = val.match(re);
+          if (m && m[1]) return m[1];
+        }
+      }
+
+      return "";
+    }
+
+    function bangunKandidatGambarUrl(rawUrl) {
+      const val = String(rawUrl ?? "").trim();
+      if (!val || val.startsWith("data:image")) return [];
+
+      const driveId = ekstrakGoogleDriveId(val);
+      if (driveId) {
+        return [
+          `https://lh3.googleusercontent.com/d/${driveId}`,
+          `https://drive.google.com/thumbnail?id=${driveId}&sz=w1000`,
+          `https://drive.google.com/uc?export=view&id=${driveId}`,
+          ...( /^https?:\/\//i.test(val) ? [val] : [] )
+        ].filter((u, idx, arr) => arr.indexOf(u) === idx);
+      }
+
+      return /^https?:\/\//i.test(val) ? [val] : [];
+    }
+
+    function bersihkanGambarDirectLink(rawUrl) {
+      const kandidat = bangunKandidatGambarUrl(rawUrl);
+      return kandidat[0] || "";
     }
 
     function getStorageKeySesi(ujianId, nisn) {
@@ -549,10 +604,10 @@
 
     function cekKelasTargetSiswa(targetKelas, kelasSiswa) {
       if (!targetKelas) return true;
-      const kSiswa = String(kelasSiswa || "").toLowerCase().trim();
+      const kSiswa = normalisasiNamaKelas(kelasSiswa).toLowerCase();
       const targets = Array.isArray(targetKelas)
-        ? targetKelas.map(k => String(k).toLowerCase().trim())
-        : [String(targetKelas).toLowerCase().trim()];
+        ? targetKelas.map(k => normalisasiNamaKelas(k).toLowerCase())
+        : [normalisasiNamaKelas(targetKelas).toLowerCase()];
 
       if (targets.includes("semua") || targets.includes("semua kelas") || targets.includes("")) return true;
       return targets.includes(kSiswa);
@@ -570,7 +625,12 @@
 
       const directSnap = await getDoc(doc(firestoreDb, "siswa", cleanId));
       if (directSnap.exists()) {
-        const dataSiswa = { id: directSnap.id, ...directSnap.data() };
+        const rawData = directSnap.data() || {};
+        const dataSiswa = {
+          id: directSnap.id,
+          ...rawData,
+          kelas: normalisasiNamaKelas(rawData.kelas) || rawData.kelas || "-"
+        };
         try {
           sessionStorage.setItem(`cbt_smantar_siswa_${cleanId}`, JSON.stringify(dataSiswa));
         } catch (_) {}
@@ -905,19 +965,27 @@
       }
 
       const wadahGambar = document.getElementById("wadahGambarSoal");
-      const linkGambarBersih = bersihkanGambarDirectLink(s.gambarUrl);
-      if (linkGambarBersih) {
+      const kandidatGambar = bangunKandidatGambarUrl(s.gambarUrl);
+      if (kandidatGambar.length > 0) {
         wadahGambar.classList.remove("d-none");
         wadahGambar.innerHTML = "";
         const imgEl = document.createElement("img");
-        imgEl.src = linkGambarBersih;
         imgEl.className = "img-fluid rounded border shadow-sm";
         imgEl.style.maxHeight = "280px";
         imgEl.alt = "Gambar Soal";
-        imgEl.addEventListener("error", () => {
-          wadahGambar.innerHTML = `<div class="alert alert-warning small mb-0">Gagal memuat gambar soal.</div>`;
-        }, { once: true });
+
+        let idxKandidat = 0;
+        const cobaMuatKandidat = () => {
+          if (idxKandidat >= kandidatGambar.length) {
+            wadahGambar.innerHTML = `<div class="alert alert-warning small mb-0">Gagal memuat gambar soal. Pastikan akses berbagi file di Google Drive sudah diatur ke <strong>Siapa saja yang memiliki link</strong>.</div>`;
+            return;
+          }
+          imgEl.src = kandidatGambar[idxKandidat++];
+        };
+
+        imgEl.addEventListener("error", cobaMuatKandidat);
         wadahGambar.appendChild(imgEl);
+        cobaMuatKandidat();
       } else {
         wadahGambar.classList.add("d-none");
         wadahGambar.innerHTML = "";
