@@ -3273,12 +3273,16 @@ function updateGuruDropdown() {
 
 window.bukaModalEditUjian = async (ujianId) => {
   try {
-    let data = (Array.isArray(window.daftarUjian) ? window.daftarUjian : []).find(u => u.id === ujianId);
+    let data = (Array.isArray(window.daftarUjian) ? window.daftarUjian : []).find((u) => u.id === ujianId);
 
     if (!data) {
       const snap = await getDoc(doc(firestoreDb, "ujian", sanitizeFirestoreId(ujianId)));
       if (!snap.exists()) return alert("Data ujian tidak ditemukan!");
       data = snap.data() || {};
+    }
+
+    if ((window.daftarKelas || []).length === 0) {
+      await muatKelasFirestore(false);
     }
 
     document.getElementById("editUjianId").value = ujianId;
@@ -3287,6 +3291,35 @@ window.bukaModalEditUjian = async (ujianId) => {
 
     const elToken = document.getElementById("editTokenUjian");
     if (elToken) elToken.value = data.token || "";
+
+    const containerEditKelas = document.getElementById("containerCheckboxEditKelas");
+    if (containerEditKelas) {
+      const session = window.userSession || userSession || {};
+      const kelasTersimpan = normalisasiArrayKelas(data.kelasTarget);
+      const masterKelasNorm = normalisasiArrayKelas((window.daftarKelas || []).map((k) => k.nama));
+
+      let opsiKelasEdit = masterKelasNorm;
+      if (!isUserAdmin(session)) {
+        const kelasAmpuanMapel = getKelasAmpuanUntukMapel(session, data.mapel || "");
+        const allowedSet = new Set(kelasAmpuanMapel.map((k) => k.toLowerCase()));
+        const dariMaster = masterKelasNorm.filter((k) => allowedSet.has(k.toLowerCase()));
+        opsiKelasEdit = Array.from(
+          new Set([...dariMaster, ...kelasAmpuanMapel, ...kelasTersimpan].map((k) => normalisasiNamaKelas(k))).values()
+        ).filter(Boolean);
+      } else {
+        opsiKelasEdit = Array.from(
+          new Set([...masterKelasNorm, ...kelasTersimpan].map((k) => normalisasiNamaKelas(k))).values()
+        ).filter(Boolean);
+      }
+
+      renderCheckboxKelasKeContainer(
+        containerEditKelas,
+        opsiKelasEdit,
+        kelasTersimpan,
+        "check-edit-kelas-item",
+        "editKelas"
+      );
+    }
 
     const modalEl = document.getElementById("modalEditUjian");
     if (modalEl && window.bootstrap) {
@@ -3305,8 +3338,19 @@ window.simpanPerubahanUjian = async (e) => {
   const durasiBaru = document.getElementById("editDurasiUjian").value.trim();
   const tokenBaru = document.getElementById("editTokenUjian")?.value.trim().toUpperCase() || "";
 
+  const kelasDipilih = normalisasiArrayKelas(
+    Array.from(document.querySelectorAll("#containerCheckboxEditKelas .check-edit-kelas-item:checked")).map(
+      (cb) => cb.value
+    )
+  );
+
   if (!ujianId || !judulBaru || !durasiBaru || !tokenBaru) {
     alert("Mohon lengkapi semua data termasuk token!");
+    return;
+  }
+
+  if (kelasDipilih.length === 0) {
+    alert("Pilih minimal satu target kelas!");
     return;
   }
 
@@ -3315,9 +3359,10 @@ window.simpanPerubahanUjian = async (e) => {
       judul: judulBaru,
       durasi: parseInt(durasiBaru, 10) || durasiBaru,
       token: tokenBaru,
+      kelasTarget: kelasDipilih,
       updatedAt: serverTimestamp()
     });
-    alert("Ujian dan token berhasil diperbarui!");
+    alert("Ujian, token, dan target kelas berhasil diperbarui!");
     const modalEl = document.getElementById("modalEditUjian");
     if (modalEl && window.bootstrap) {
       bootstrap.Modal.getOrCreateInstance(modalEl)?.hide();
@@ -3327,189 +3372,6 @@ window.simpanPerubahanUjian = async (e) => {
     alert("Gagal memperbarui ujian: " + error.message);
   }
 };
-
-window.paksaSelesaiPeserta = async (ujianId, nisn) => {
-  if (!confirm(`Yakin ingin memaksa selesai ujian siswa dengan NISN ${nisn}?`)) return;
-  try {
-    const statusDocRef = doc(firestoreDb, "status_peserta", getStatusPesertaDocId(ujianId, nisn));
-    await setDoc(statusDocRef, {
-      ujianId,
-      nisn: String(nisn),
-      status: "selesai",
-      dipaksaSelesaiPada: new Date().toISOString(),
-      updatedAt: serverTimestamp()
-    }, { merge: true });
-    removeSessionCache(`cbt_monitoring_${sanitizeFirestoreId(ujianId)}`);
-    await window.loadDataMonitoring(true);
-    alert("Peserta berhasil ditandai selesai.");
-  } catch (error) {
-    alert("Gagal memaksa selesai peserta: " + error.message);
-  }
-};
-
-window.resetStatusPeserta = async (ujianId, nisn) => {
-  if (!confirm(`Yakin ingin mereset awal status siswa dengan NISN ${nisn}? Siswa akan dapat memulai ulang dari awal.`)) return;
-  try {
-    await Promise.all([
-      deleteDoc(doc(firestoreDb, "jawaban_siswa", `${sanitizeFirestoreId(nisn)}_${sanitizeFirestoreId(ujianId)}`)).catch(() => {}),
-      deleteDoc(doc(firestoreDb, "status_peserta", getStatusPesertaDocId(ujianId, nisn))).catch(() => {})
-    ]);
-    removeSessionCache(`cbt_monitoring_${sanitizeFirestoreId(ujianId)}`);
-    await window.loadDataMonitoring(true);
-    alert("Status peserta berhasil direset awal! Siswa kini dapat masuk kembali menggunakan token ujian.");
-  } catch (error) {
-    alert("Gagal mereset status: " + error.message);
-  }
-};
-
-let dataMonitoringPeserta = [];
-let nisnTerpilihMonitoring = new Set();
-
-function sinkronkanTombolMassalMonitoring() {
-  const jumlah = nisnTerpilihMonitoring.size;
-  const infoEl = document.getElementById("infoPesertaTerpilih");
-  const btnPaksa = document.getElementById("btnMassalPaksaSelesai");
-  const btnReset = document.getElementById("btnMassalResetAwal");
-  const checkAll = document.getElementById("checkSemuaMonitoring");
-
-  if (infoEl) infoEl.innerText = `${jumlah} Dipilih`;
-  if (btnPaksa) btnPaksa.disabled = sedangProsesMassalMonitoring || jumlah === 0;
-  if (btnReset) btnReset.disabled = sedangProsesMassalMonitoring || jumlah === 0;
-
-  const visibleCheckboxes = Array.from(document.querySelectorAll(".check-peserta-monitoring"));
-  if (checkAll) {
-    if (visibleCheckboxes.length === 0) {
-      checkAll.checked = false;
-      checkAll.indeterminate = false;
-    } else {
-      const checkedCount = visibleCheckboxes.filter(cb => cb.checked).length;
-      checkAll.checked = checkedCount === visibleCheckboxes.length;
-      checkAll.indeterminate = checkedCount > 0 && checkedCount < visibleCheckboxes.length;
-    }
-  }
-}
-
-window.togglePilihSemuaMonitoring = (checked) => {
-  document.querySelectorAll(".check-peserta-monitoring").forEach(cb => {
-    cb.checked = checked;
-    const nisn = cb.getAttribute("data-nisn");
-    if (nisn) {
-      if (checked) nisnTerpilihMonitoring.add(nisn);
-      else nisnTerpilihMonitoring.delete(nisn);
-    }
-  });
-  sinkronkanTombolMassalMonitoring();
-};
-
-window.togglePilihSatuMonitoring = (nisn, checked) => {
-  if (!nisn) return;
-  if (checked) nisnTerpilihMonitoring.add(nisn);
-  else nisnTerpilihMonitoring.delete(nisn);
-  sinkronkanTombolMassalMonitoring();
-};
-
-window.filterTabelMonitoring = () => {
-  const tbody = document.getElementById("tabelMonitoringBody");
-  const ujianId = document.getElementById("selectUjianMonitoring")?.value || "";
-  if (!tbody) return;
-
-  if (!ujianId) {
-    tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">Silakan pilih jadwal ujian terlebih dahulu di atas.</td></tr>`;
-    sinkronkanTombolMassalMonitoring();
-    return;
-  }
-
-  const keyword = (document.getElementById("searchMonitoring")?.value || "").toLowerCase().trim();
-  const statusFilter = (document.getElementById("filterStatusMonitoring")?.value || "").toLowerCase().trim();
-
-  const filtered = dataMonitoringPeserta.filter(item => {
-    const nisn = String(item.nisn || "").toLowerCase();
-    const nama = String(item.nama || "").toLowerCase();
-    const kelas = String(item.kelas || "").toLowerCase();
-    const statusRaw = String(item.status || "").toLowerCase().trim();
-    const sinyal = String(item.sinyal || item.keterangan || "").toLowerCase();
-
-    const cocokKata = !keyword || (
-      nisn.includes(keyword) ||
-      nama.includes(keyword) ||
-      kelas.includes(keyword) ||
-      statusRaw.includes(keyword) ||
-      sinyal.includes(keyword)
-    );
-
-    let cocokStatus = true;
-    if (statusFilter === "mengerjakan") {
-      cocokStatus = statusRaw === "sedang_mengerjakan" || statusRaw === "mengerjakan" || statusRaw === "aktif";
-    } else if (statusFilter === "pelanggaran") {
-      cocokStatus =
-        statusRaw === "terlempar" ||
-        statusRaw === "pelanggaran" ||
-        statusRaw.includes("terlempar") ||
-        statusRaw.includes("pelanggaran") ||
-        statusRaw.includes("lock") ||
-        sinyal.includes("pelanggaran") ||
-        sinyal.includes("terlempar");
-    } else if (statusFilter === "selesai") {
-      cocokStatus = statusRaw === "selesai";
-    }
-
-    return cocokKata && cocokStatus;
-  });
-
-  tbody.innerHTML = "";
-  if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">Tidak ada peserta yang cocok dengan filter/pencarian.</td></tr>`;
-    sinkronkanTombolMassalMonitoring();
-    return;
-  }
-
-  const safeUjianId = escapeHtml(ujianId);
-
-  filtered.forEach((s, idx) => {
-    const nisn = s.nisn;
-    const safeNisn = escapeHtml(nisn);
-    const isChecked = nisnTerpilihMonitoring.has(nisn);
-
-    let badgeStatus = "";
-    if (s.status === "sedang_mengerjakan") {
-      badgeStatus = `<span class="badge bg-warning text-dark"><i class="bi bi-clock-history me-1"></i>Sedang Mengerjakan</span>`;
-    } else if (s.status === "terlempar") {
-      badgeStatus = `<span class="badge bg-danger"><i class="bi bi-exclamation-triangle-fill me-1"></i>Terlempar / Terkunci</span>`;
-    } else if (s.status === "selesai") {
-      badgeStatus = `<span class="badge bg-success"><i class="bi bi-check-circle-fill me-1"></i>Selesai</span>`;
-    } else {
-      badgeStatus = `<span class="badge bg-secondary">${escapeHtml(s.status || "-")}</span>`;
-    }
-
-    const sinyalInfo = s.sinyal || s.keterangan || "-";
-
-    const tombolAksi = `
-      <div class="btn-group btn-group-sm" role="group">
-        <button class="btn btn-warning text-dark fw-bold" onclick="paksaSelesaiPeserta('${safeUjianId}', '${safeNisn}')">
-          <i class="bi bi-check2-square me-1"></i>Paksa Selesai
-        </button>
-        <button class="btn btn-danger fw-bold" onclick="resetStatusPeserta('${safeUjianId}', '${safeNisn}')">
-          <i class="bi bi-arrow-clockwise me-1"></i>Reset Awal
-        </button>
-      </div>
-    `;
-
-    tbody.innerHTML += `
-      <tr>
-        <td class="text-center">
-          <input type="checkbox" class="form-check-input check-peserta-monitoring" data-nisn="${safeNisn}" ${isChecked ? "checked" : ""} onchange="togglePilihSatuMonitoring('${safeNisn}', this.checked)">
-        </td>
-        <td>${idx + 1}</td>
-        <td>${escapeHtml(s.nisn || nisn)}</td>
-        <td class="fw-bold">${escapeHtml(s.nama || "-")}</td>
-        <td>${escapeHtml(s.kelas || "-")}</td>
-        <td>${badgeStatus} <div class="small text-muted mt-1">${escapeHtml(sinyalInfo)}</div></td>
-        <td>${escapeHtml(s.waktuMulai || "-")}</td>
-        <td class="text-center">${tombolAksi}</td>
-      </tr>
-    `;
-  });
-
   sinkronkanTombolMassalMonitoring();
 };
 
