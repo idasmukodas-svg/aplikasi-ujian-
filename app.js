@@ -3371,7 +3371,6 @@ window.simpanPerubahanUjian = async (e) => {
   } catch (error) {
     alert("Gagal memperbarui ujian: " + error.message);
   }
-};
   sinkronkanTombolMassalMonitoring();
 };
 
