@@ -816,28 +816,52 @@ window.hapusDataAktivitasHarian = async () => {
   const awalHari = new Date(tahun, bulan - 1, hari, 0, 0, 0, 0);
   const akhirHari = new Date(tahun, bulan - 1, hari, 23, 59, 59, 999);
 
-  const dbInstance =
-    (typeof db !== "undefined" && db) ||
-    (typeof window.db !== "undefined" && window.db) ||
-    (typeof firestoreDb !== "undefined" && firestoreDb) ||
-    (typeof window.firestoreDb !== "undefined" && window.firestoreDb) ||
-    (typeof firebase !== "undefined" && typeof firebase.firestore === "function" ? firebase.firestore() : null);
-
-  if (!dbInstance) {
-    return alert("Koneksi Firestore belum siap.");
-  }
-
   sedangHapusRekap = true;
   if (typeof sinkronkanTombolRekapTerpilih === "function") sinkronkanTombolRekapTerpilih();
 
   try {
-    const snap = await dbInstance
-      .collection("jawaban_siswa")
-      .where("updatedAt", ">=", awalHari)
-      .where("updatedAt", "<=", akhirHari)
-      .get();
+    let docsTarget = [];
 
-    const docsTarget = snap.docs || [];
+    const fsDb =
+      (typeof firestoreDb !== "undefined" && firestoreDb) ||
+      (typeof window.firestoreDb !== "undefined" && window.firestoreDb) ||
+      (typeof db !== "undefined" && db) ||
+      (typeof window.db !== "undefined" && window.db) ||
+      null;
+
+    if (
+      fsDb &&
+      typeof getDocs === "function" &&
+      typeof collection === "function" &&
+      typeof query === "function" &&
+      typeof where === "function"
+    ) {
+      const q = query(
+        collection(fsDb, "jawaban_siswa"),
+        where("updatedAt", ">=", awalHari),
+        where("updatedAt", "<=", akhirHari)
+      );
+      const snap = await getDocs(q);
+      docsTarget = (snap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
+    } else if (fsDb && typeof fsDb.collection === "function") {
+      const snap = await fsDb
+        .collection("jawaban_siswa")
+        .where("updatedAt", ">=", awalHari)
+        .where("updatedAt", "<=", akhirHari)
+        .get();
+      docsTarget = (snap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
+    } else if (typeof ambilSemuaJawabanFirestore === "function") {
+      const semua = await ambilSemuaJawabanFirestore("");
+      docsTarget = (Array.isArray(semua) ? semua : []).filter((item) => {
+        if (typeof ekstrakTanggalLokalYYYYMMDD === "function") {
+          return ekstrakTanggalLokalYYYYMMDD(item) === targetTanggal;
+        }
+        return false;
+      });
+    } else {
+      return alert("Koneksi Cloud Firestore belum siap.");
+    }
+
     if (docsTarget.length === 0) {
       return alert(`Tidak ditemukan data hasil ujian di semua mapel dan kelas pada tanggal ${targetTanggal}.`);
     }
@@ -850,8 +874,7 @@ window.hapusDataAktivitasHarian = async () => {
 
     const buatBackup = confirm("Unduh file Backup JSON untuk seluruh data tanggal ini terlebih dahulu sebelum dihapus?");
     if (buatBackup) {
-      const dataBackup = docsTarget.map((d) => ({ id: d.id, ...d.data() }));
-      const blob = new Blob([JSON.stringify(dataBackup, null, 2)], { type: "application/json" });
+      const blob = new Blob([JSON.stringify(docsTarget, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -862,14 +885,14 @@ window.hapusDataAktivitasHarian = async () => {
       URL.revokeObjectURL(url);
     }
 
-    const idsTarget = docsTarget.map((d) => d.id).filter(Boolean);
+    const idsTarget = docsTarget.map((item) => item.id).filter(Boolean);
     const ukuranBatch = 15;
 
     for (let i = 0; i < idsTarget.length; i += ukuranBatch) {
       const batchIds = idsTarget.slice(i, i + ukuranBatch);
       await Promise.all(
         batchIds.map(async (docId) => {
-          const cleanId = sanitizeFirestoreId(docId);
+          const cleanId = typeof sanitizeFirestoreId === "function" ? sanitizeFirestoreId(docId) : docId;
           if (!cleanId) return;
           await hapusSatuRekapInternal(cleanId);
         })
@@ -877,11 +900,13 @@ window.hapusDataAktivitasHarian = async () => {
     }
 
     const idSet = new Set(idsTarget);
-    if (Array.isArray(hasilUjian)) {
+    if (typeof hasilUjian !== "undefined" && Array.isArray(hasilUjian)) {
       hasilUjian = hasilUjian.filter((item) => !idSet.has(item.id));
       window.hasilUjian = hasilUjian;
     }
-    idsTarget.forEach((id) => rekapTerpilihIds.delete(id));
+    if (typeof rekapTerpilihIds !== "undefined" && rekapTerpilihIds && typeof rekapTerpilihIds.delete === "function") {
+      idsTarget.forEach((id) => rekapTerpilihIds.delete(id));
+    }
 
     if (typeof window.filterRekapNilai === "function") {
       window.filterRekapNilai();
