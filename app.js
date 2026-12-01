@@ -816,7 +816,14 @@ window.hapusDataAktivitasHarian = async () => {
   const awalHari = new Date(tahun, bulan - 1, hari, 0, 0, 0, 0);
   const akhirHari = new Date(tahun, bulan - 1, hari, 23, 59, 59, 999);
 
-  if (typeof db === "undefined" || !db) {
+  const dbInstance =
+    (typeof db !== "undefined" && db) ||
+    (typeof window.db !== "undefined" && window.db) ||
+    (typeof firestoreDb !== "undefined" && firestoreDb) ||
+    (typeof window.firestoreDb !== "undefined" && window.firestoreDb) ||
+    (typeof firebase !== "undefined" && typeof firebase.firestore === "function" ? firebase.firestore() : null);
+
+  if (!dbInstance) {
     return alert("Koneksi Firestore belum siap.");
   }
 
@@ -824,7 +831,7 @@ window.hapusDataAktivitasHarian = async () => {
   if (typeof sinkronkanTombolRekapTerpilih === "function") sinkronkanTombolRekapTerpilih();
 
   try {
-    const snap = await db
+    const snap = await dbInstance
       .collection("jawaban_siswa")
       .where("updatedAt", ">=", awalHari)
       .where("updatedAt", "<=", akhirHari)
