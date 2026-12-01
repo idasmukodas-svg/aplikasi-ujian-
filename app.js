@@ -922,6 +922,115 @@ window.hapusDataAktivitasHarian = async () => {
   }
 };
 
+window.hapusStatusPesertaHarian = async () => {
+  if (typeof sedangHapusRekap !== "undefined" && sedangHapusRekap) return;
+
+  const inputTgl = document.getElementById("inputTanggalStatusPeserta") || document.getElementById("inputTanggalHapus");
+  const targetTanggal = inputTgl ? String(inputTgl.value || "").trim() : "";
+
+  if (!targetTanggal) {
+    return alert("Silakan pilih tanggal data status_peserta yang ingin dihapus terlebih dahulu!");
+  }
+
+  const bagianTgl = targetTanggal.split("-").map(Number);
+  if (bagianTgl.length !== 3 || bagianTgl.some(isNaN)) {
+    return alert("Format tanggal tidak valid.");
+  }
+
+  const [tahun, bulan, hari] = bagianTgl;
+  const awalHari = new Date(tahun, bulan - 1, hari, 0, 0, 0, 0);
+  const akhirHari = new Date(tahun, bulan - 1, hari, 23, 59, 59, 999);
+
+  if (typeof sedangHapusRekap !== "undefined") sedangHapusRekap = true;
+  if (typeof sinkronkanTombolRekapTerpilih === "function") sinkronkanTombolRekapTerpilih();
+
+  try {
+    const fsDb =
+      (typeof firestoreDb !== "undefined" && firestoreDb) ||
+      (typeof window.firestoreDb !== "undefined" && window.firestoreDb) ||
+      (typeof db !== "undefined" && db) ||
+      (typeof window.db !== "undefined" && window.db) ||
+      null;
+
+    let docsTarget = [];
+
+    if (
+      fsDb &&
+      typeof getDocs === "function" &&
+      typeof collection === "function" &&
+      typeof query === "function" &&
+      typeof where === "function"
+    ) {
+      const q = query(
+        collection(fsDb, "status_peserta"),
+        where("updatedAt", ">=", awalHari),
+        where("updatedAt", "<=", akhirHari)
+      );
+      const snap = await getDocs(q);
+      docsTarget = (snap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
+    } else if (fsDb && typeof fsDb.collection === "function") {
+      const snap = await fsDb
+        .collection("status_peserta")
+        .where("updatedAt", ">=", awalHari)
+        .where("updatedAt", "<=", akhirHari)
+        .get();
+      docsTarget = (snap.docs || []).map((d) => ({ id: d.id, ...d.data() }));
+    } else {
+      return alert("Koneksi Cloud Firestore belum siap.");
+    }
+
+    if (docsTarget.length === 0) {
+      return alert(`Tidak ditemukan data status_peserta pada tanggal ${targetTanggal}.`);
+    }
+
+    const yakin = confirm(
+      `Ditemukan ${docsTarget.length} data status_peserta pada tanggal ${targetTanggal}.\n\n` +
+      `Apakah Anda yakin ingin menghapus permanen data tersebut dari koleksi status_peserta?`
+    );
+    if (!yakin) return;
+
+    const buatBackup = confirm("Unduh file Backup JSON untuk data status_peserta tanggal ini terlebih dahulu sebelum dihapus?");
+    if (buatBackup) {
+      const blob = new Blob([JSON.stringify(docsTarget, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `backup_status_peserta_${targetTanggal}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    const idsTarget = docsTarget.map((item) => item.id).filter(Boolean);
+    const ukuranBatch = 15;
+
+    for (let i = 0; i < idsTarget.length; i += ukuranBatch) {
+      const batchIds = idsTarget.slice(i, i + ukuranBatch);
+      await Promise.all(
+        batchIds.map(async (docId) => {
+          const cleanId = typeof sanitizeFirestoreId === "function" ? sanitizeFirestoreId(docId) : docId;
+          if (!cleanId) return;
+
+          if (fsDb && typeof deleteDoc === "function" && typeof doc === "function") {
+            await deleteDoc(doc(fsDb, "status_peserta", cleanId));
+          } else if (fsDb && typeof fsDb.collection === "function") {
+            await fsDb.collection("status_peserta").doc(cleanId).delete();
+          }
+        })
+      );
+    }
+
+    alert(`Berhasil menghapus ${idsTarget.length} data status_peserta pada tanggal ${targetTanggal}.`);
+  } catch (err) {
+    console.error("Gagal menghapus data status_peserta harian:", err);
+    alert("Terjadi kesalahan saat menghapus status_peserta: " + (err.message || err));
+  } finally {
+    if (typeof sedangHapusRekap !== "undefined") sedangHapusRekap = false;
+    if (typeof sinkronkanTombolRekapTerpilih === "function") sinkronkanTombolRekapTerpilih();
+  }
+};
+
 function getCacheKeyRekapUjian(kodeUjian) {
   return `cbt_rekap_ujian_${sanitizeFirestoreId(kodeUjian)}`;
 }
