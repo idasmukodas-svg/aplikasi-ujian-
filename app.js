@@ -807,41 +807,55 @@ window.hapusDataAktivitasHarian = async () => {
     return alert("Silakan pilih tanggal aktivitas yang ingin dihapus terlebih dahulu!");
   }
 
-  const sumberData = Array.isArray(hasilUjian) ? hasilUjian : (Array.isArray(window.hasilUjian) ? window.hasilUjian : []);
-  if (sumberData.length === 0) {
-    return alert("Belum ada data hasil ujian yang dimuat. Pilih ujian terlebih dahulu.");
+  const bagianTgl = targetTanggal.split("-").map(Number);
+  if (bagianTgl.length !== 3 || bagianTgl.some(isNaN)) {
+    return alert("Format tanggal tidak valid.");
   }
 
-  const dataTarget = sumberData.filter((item) => ekstrakTanggalLokalYYYYMMDD(item) === targetTanggal);
+  const [tahun, bulan, hari] = bagianTgl;
+  const awalHari = new Date(tahun, bulan - 1, hari, 0, 0, 0, 0);
+  const akhirHari = new Date(tahun, bulan - 1, hari, 23, 59, 59, 999);
 
-  if (dataTarget.length === 0) {
-    return alert(`Tidak ditemukan data hasil ujian pada tanggal ${targetTanggal}.`);
-  }
-
-  const yakin = confirm(
-    `Ditemukan ${dataTarget.length} data hasil ujian pada tanggal ${targetTanggal}.\n\n` +
-    `Apakah Anda yakin ingin menghapus permanen data tersebut dari Firestore?`
-  );
-  if (!yakin) return;
-
-  const buatBackup = confirm("Unduh file Backup JSON untuk data tanggal ini terlebih dahulu sebelum dihapus?");
-  if (buatBackup) {
-    const blob = new Blob([JSON.stringify(dataTarget, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `backup_rekap_${targetTanggal}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  if (typeof db === "undefined" || !db) {
+    return alert("Koneksi Firestore belum siap.");
   }
 
   sedangHapusRekap = true;
   if (typeof sinkronkanTombolRekapTerpilih === "function") sinkronkanTombolRekapTerpilih();
 
   try {
-    const idsTarget = dataTarget.map((item) => item.id).filter(Boolean);
+    const snap = await db
+      .collection("jawaban_siswa")
+      .where("updatedAt", ">=", awalHari)
+      .where("updatedAt", "<=", akhirHari)
+      .get();
+
+    const docsTarget = snap.docs || [];
+    if (docsTarget.length === 0) {
+      return alert(`Tidak ditemukan data hasil ujian di semua mapel dan kelas pada tanggal ${targetTanggal}.`);
+    }
+
+    const yakin = confirm(
+      `Ditemukan ${docsTarget.length} data hasil ujian di SEMUA mapel dan kelas pada tanggal ${targetTanggal}.\n\n` +
+      `Apakah Anda yakin ingin menghapus permanen data tersebut dari Firestore?`
+    );
+    if (!yakin) return;
+
+    const buatBackup = confirm("Unduh file Backup JSON untuk seluruh data tanggal ini terlebih dahulu sebelum dihapus?");
+    if (buatBackup) {
+      const dataBackup = docsTarget.map((d) => ({ id: d.id, ...d.data() }));
+      const blob = new Blob([JSON.stringify(dataBackup, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `backup_semua_rekap_${targetTanggal}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    const idsTarget = docsTarget.map((d) => d.id).filter(Boolean);
     const ukuranBatch = 15;
 
     for (let i = 0; i < idsTarget.length; i += ukuranBatch) {
@@ -856,23 +870,19 @@ window.hapusDataAktivitasHarian = async () => {
     }
 
     const idSet = new Set(idsTarget);
-    const sisaData = sumberData.filter((item) => !idSet.has(item.id));
-    hasilUjian = sisaData;
-    window.hasilUjian = sisaData;
-    idsTarget.forEach((id) => rekapTerpilihIds.delete(id));
-
-    const targetUjianAktif = String(document.getElementById("selectFilterUjian")?.value || "").trim();
-    if (targetUjianAktif && typeof getCacheKeyRekapUjian === "function" && typeof writeSessionCache === "function") {
-      writeSessionCache(getCacheKeyRekapUjian(targetUjianAktif), sisaData);
+    if (Array.isArray(hasilUjian)) {
+      hasilUjian = hasilUjian.filter((item) => !idSet.has(item.id));
+      window.hasilUjian = hasilUjian;
     }
+    idsTarget.forEach((id) => rekapTerpilihIds.delete(id));
 
     if (typeof window.filterRekapNilai === "function") {
       window.filterRekapNilai();
     }
 
-    alert(`Berhasil menghapus ${idsTarget.length} data hasil ujian pada tanggal ${targetTanggal}.`);
+    alert(`Berhasil menghapus ${idsTarget.length} data hasil ujian (semua mapel & kelas) pada tanggal ${targetTanggal}.`);
   } catch (err) {
-    console.error("Gagal menghapus data harian:", err);
+    console.error("Gagal menghapus data harian semua mapel:", err);
     alert("Terjadi kesalahan saat menghapus data harian: " + (err.message || err));
   } finally {
     sedangHapusRekap = false;
