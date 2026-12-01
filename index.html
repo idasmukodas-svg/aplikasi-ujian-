@@ -369,12 +369,19 @@
                   <div class="d-inline-flex align-items-center gap-1">
                     <input type="date" id="inputTanggalHapus" class="form-control form-control-sm w-auto" title="Pilih tanggal aktivitas nilai yang akan dihapus">
                     <button type="button" id="btnHapusPerTanggal" class="btn btn-outline-danger btn-sm" onclick="hapusDataAktivitasHarian()">
-  <i class="bi bi-calendar-x me-1"></i>Hapus Per Tanggal
-</button>                    </button>
+                    <i class="bi bi-calendar-x me-1"></i>Hapus Per Tanggal
+              </button>                    
                   </div>
                 </div>
               </div>
-
+      
+<div class="d-inline-flex align-items-center gap-1 ms-1">
+  <input type="date" id="inputTanggalStatusPeserta" class="form-control form-control-sm w-auto" title="Pilih tanggal status peserta yang akan dihapus">
+  <button type="button" id="btnHapusStatusPeserta" class="btn btn-outline-warning btn-sm text-dark" onclick="hapusStatusPesertaHarian()" title="Hapus status peserta pada tanggal terpilih">
+    <i class="bi bi-person-x me-1"></i>Hapus Status Peserta
+  </button>
+</div>
+      
       <!-- TAB 4: KELOLA AKUN GURU (ADMIN ONLY) -->
       <div class="tab-pane fade" id="contentGuru" role="tabpanel">
         <div class="card border-0 shadow-sm">
