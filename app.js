@@ -797,6 +797,89 @@ function ekstrakTanggalLokalYYYYMMDD(item) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+window.hapusDataAktivitasHarian = async () => {
+  if (sedangHapusRekap) return;
+
+  const inputTgl = document.getElementById("inputTanggalHapus");
+  const targetTanggal = inputTgl ? String(inputTgl.value || "").trim() : "";
+
+  if (!targetTanggal) {
+    return alert("Silakan pilih tanggal aktivitas yang ingin dihapus terlebih dahulu!");
+  }
+
+  const sumberData = Array.isArray(hasilUjian) ? hasilUjian : (Array.isArray(window.hasilUjian) ? window.hasilUjian : []);
+  if (sumberData.length === 0) {
+    return alert("Belum ada data hasil ujian yang dimuat. Pilih ujian terlebih dahulu.");
+  }
+
+  const dataTarget = sumberData.filter((item) => ekstrakTanggalLokalYYYYMMDD(item) === targetTanggal);
+
+  if (dataTarget.length === 0) {
+    return alert(`Tidak ditemukan data hasil ujian pada tanggal ${targetTanggal}.`);
+  }
+
+  const yakin = confirm(
+    `Ditemukan ${dataTarget.length} data hasil ujian pada tanggal ${targetTanggal}.\n\n` +
+    `Apakah Anda yakin ingin menghapus permanen data tersebut dari Firestore?`
+  );
+  if (!yakin) return;
+
+  const buatBackup = confirm("Unduh file Backup JSON untuk data tanggal ini terlebih dahulu sebelum dihapus?");
+  if (buatBackup) {
+    const blob = new Blob([JSON.stringify(dataTarget, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `backup_rekap_${targetTanggal}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  sedangHapusRekap = true;
+  if (typeof sinkronkanTombolRekapTerpilih === "function") sinkronkanTombolRekapTerpilih();
+
+  try {
+    const idsTarget = dataTarget.map((item) => item.id).filter(Boolean);
+    const ukuranBatch = 15;
+
+    for (let i = 0; i < idsTarget.length; i += ukuranBatch) {
+      const batchIds = idsTarget.slice(i, i + ukuranBatch);
+      await Promise.all(
+        batchIds.map(async (docId) => {
+          const cleanId = sanitizeFirestoreId(docId);
+          if (!cleanId) return;
+          await hapusSatuRekapInternal(cleanId);
+        })
+      );
+    }
+
+    const idSet = new Set(idsTarget);
+    const sisaData = sumberData.filter((item) => !idSet.has(item.id));
+    hasilUjian = sisaData;
+    window.hasilUjian = sisaData;
+    idsTarget.forEach((id) => rekapTerpilihIds.delete(id));
+
+    const targetUjianAktif = String(document.getElementById("selectFilterUjian")?.value || "").trim();
+    if (targetUjianAktif && typeof getCacheKeyRekapUjian === "function" && typeof writeSessionCache === "function") {
+      writeSessionCache(getCacheKeyRekapUjian(targetUjianAktif), sisaData);
+    }
+
+    if (typeof window.filterRekapNilai === "function") {
+      window.filterRekapNilai();
+    }
+
+    alert(`Berhasil menghapus ${idsTarget.length} data hasil ujian pada tanggal ${targetTanggal}.`);
+  } catch (err) {
+    console.error("Gagal menghapus data harian:", err);
+    alert("Terjadi kesalahan saat menghapus data harian: " + (err.message || err));
+  } finally {
+    sedangHapusRekap = false;
+    if (typeof sinkronkanTombolRekapTerpilih === "function") sinkronkanTombolRekapTerpilih();
+  }
+};
+
 function getCacheKeyRekapUjian(kodeUjian) {
   return `cbt_rekap_ujian_${sanitizeFirestoreId(kodeUjian)}`;
 }
