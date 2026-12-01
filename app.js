@@ -749,6 +749,54 @@ async function sinkronkanCheckboxKelasBuatUjian(mapelDipilih = "") {
   );
 }
 
+document.addEventListener("DOMContentLoaded", () => {
+  const inputTgl = document.getElementById("inputTanggalHapus");
+  if (inputTgl && !inputTgl.value) {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    inputTgl.value = `${yyyy}-${mm}-${dd}`;
+  }
+});
+
+function ekstrakTanggalLokalYYYYMMDD(item) {
+  const rawWaktu = item.waktuSelesai || item.submittedAt || item.updatedAt || item.createdAt;
+  if (!rawWaktu) return "";
+
+  let dateObj = null;
+
+  if (typeof rawWaktu === "object") {
+    if (typeof rawWaktu.toDate === "function") {
+      dateObj = rawWaktu.toDate();
+    } else if (typeof rawWaktu.seconds === "number") {
+      dateObj = new Date(rawWaktu.seconds * 1000);
+    }
+  } else if (typeof rawWaktu === "number") {
+    dateObj = new Date(rawWaktu);
+  } else if (typeof rawWaktu === "string") {
+    const str = rawWaktu.trim();
+    const matchIndo = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (matchIndo) {
+      const dd = matchIndo[1].padStart(2, "0");
+      const mm = matchIndo[2].padStart(2, "0");
+      const yyyy = matchIndo[3];
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    const parsed = new Date(str);
+    if (!isNaN(parsed.getTime())) {
+      dateObj = parsed;
+    }
+  }
+
+  if (!dateObj || isNaN(dateObj.getTime())) return "";
+
+  const yyyy = dateObj.getFullYear();
+  const mm = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const dd = String(dateObj.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 function getCacheKeyRekapUjian(kodeUjian) {
   return `cbt_rekap_ujian_${sanitizeFirestoreId(kodeUjian)}`;
 }
