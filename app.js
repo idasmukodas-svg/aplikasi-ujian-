@@ -4257,6 +4257,133 @@ window.importSemuaKoleksiJsonFile = async function (file) {
   }
 };
 
+// ============================================================================
+// PENCARIAN & FILTER REKAP NILAI (IN-MEMORY / TANPA TAMBAHAN READ FIRESTORE)
+// ============================================================================
+function getSumberDataRekapNilai() {
+  if (Array.isArray(window.rekapNilaiData)) return window.rekapNilaiData;
+  if (typeof dataRekapNilai !== "undefined" && Array.isArray(dataRekapNilai)) return dataRekapNilai;
+  if (typeof rekapData !== "undefined" && Array.isArray(rekapData)) return rekapData;
+  if (typeof daftarNilai !== "undefined" && Array.isArray(daftarNilai)) return daftarNilai;
+  return [];
+}
+
+function getFilteredRekapNilai() {
+  const kelasDipilih = (document.getElementById("selectFilterKelas")?.value || "").trim();
+  const ujianDipilih = (document.getElementById("selectFilterUjian")?.value || "").trim();
+  const keyword = (document.getElementById("cariRekapNilai")?.value || "").trim().toLowerCase();
+
+  const sumber = getSumberDataRekapNilai();
+  if (!sumber.length) return null;
+
+  return sumber.filter((item) => {
+    const kelasItem = String(item.kelas || item.namaKelas || item.rombel || "").trim();
+    const cocokKelas = !kelasDipilih || kelasItem === kelasDipilih;
+
+    const ujianItem = String(
+      item.ujianId ||
+        item.idUjian ||
+        item.judulUjian ||
+        item.ujian ||
+        item.mapel ||
+        item.namaMapel ||
+        ""
+    ).trim();
+    const labelUjianItem = String(
+      item.judulUjian || item.ujian || item.mapel || item.namaMapel || ""
+    ).trim();
+    const cocokUjian =
+      !ujianDipilih || ujianItem === ujianDipilih || labelUjianItem === ujianDipilih;
+
+    const teksCari = [
+      item.nisn,
+      item.nis,
+      item.nama,
+      item.namaSiswa,
+      kelasItem,
+      item.mapel,
+      item.namaMapel,
+      item.ujian,
+      item.judulUjian
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+
+    const cocokKeyword = !keyword || teksCari.includes(keyword);
+
+    return cocokKelas && cocokUjian && cocokKeyword;
+  });
+}
+
+function terapkanFilterRekapNilai() {
+  const hasilFilter = getFilteredRekapNilai();
+
+  if (Array.isArray(hasilFilter)) {
+    window.rekapNilaiTampil = hasilFilter;
+    if (typeof renderTabelRekapNilai === "function") {
+      renderTabelRekapNilai(hasilFilter);
+      return;
+    }
+    if (typeof renderRekapNilai === "function") {
+      renderRekapNilai(hasilFilter);
+      return;
+    }
+  }
+
+  // Fallback filter baris DOM jika tabel sudah dirender oleh fungsi bawaan app.js
+  const keyword = (document.getElementById("cariRekapNilai")?.value || "").trim().toLowerCase();
+  const tbody = document.getElementById("tbodyRekapNilai");
+  if (!tbody) return;
+
+  let jumlahTampil = 0;
+  tbody.querySelectorAll("tr").forEach((tr) => {
+    if (tr.querySelector("td[colspan]")) return;
+    const cocok = !keyword || (tr.textContent || "").toLowerCase().includes(keyword);
+    tr.classList.toggle("d-none", !cocok);
+    if (cocok) jumlahTampil++;
+  });
+
+  const badgeTotal = document.getElementById("totalRekapTampil");
+  if (badgeTotal) badgeTotal.textContent = `${jumlahTampil} Data`;
+}
+
+function initPencarianRekapAppJs() {
+  const inputCari = document.getElementById("cariRekapNilai");
+  const btnReset = document.getElementById("btnResetCariRekap");
+  const selectKelas = document.getElementById("selectFilterKelas");
+  const selectUjian = document.getElementById("selectFilterUjian");
+
+  let timerDebounce = null;
+  inputCari?.addEventListener("input", () => {
+    clearTimeout(timerDebounce);
+    timerDebounce = setTimeout(terapkanFilterRekapNilai, 120);
+  });
+
+  btnReset?.addEventListener("click", () => {
+    if (inputCari) inputCari.value = "";
+    terapkanFilterRekapNilai();
+    inputCari?.focus();
+  });
+
+  selectKelas?.addEventListener("change", () => {
+    terapkanFilterRekapNilai();
+  });
+
+  selectUjian?.addEventListener("change", () => {
+    terapkanFilterRekapNilai();
+  });
+
+  window.getFilteredRekapNilai = getFilteredRekapNilai;
+  window.terapkanFilterRekapNilai = terapkanFilterRekapNilai;
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initPencarianRekapAppJs);
+} else {
+  initPencarianRekapAppJs();
+}
+
 window.picuImportJsonMenu = function (koleksiTarget) {
   const target = String(koleksiTarget || "ALL").trim();
   const inputFile = document.createElement("input");
