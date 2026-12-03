@@ -484,27 +484,62 @@
   </div>
 </div>
 
-<div class="d-flex flex-wrap gap-2 align-items-center mb-3" id="filterRekapNilaiWrapper">
-  <select id="filterKelasRekap" class="form-select form-select-sm w-auto">
-    <option value="">-- Semua Kelas --</option>
-  </select>
+<div class="row g-2 mb-3 align-items-end" id="filterRekapNilaiWrapper">
+  <div class="col-md-3">
+    <label for="cariDropdownKelasRekap" class="form-label small fw-bold mb-1">Cari Kelas:</label>
+    <div class="input-group input-group-sm mb-1">
+      <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+      <input
+        type="text"
+        id="cariDropdownKelasRekap"
+        class="form-control"
+        placeholder="Ketik kelas (mis. X.06)..."
+        autocomplete="off"
+      >
+      <button type="button" id="btnResetKelasRekap" class="btn btn-outline-secondary" title="Reset kelas">
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
+    <select id="filterKelasRekap" class="form-select form-select-sm">
+      <option value="">-- Semua Kelas --</option>
+    </select>
+  </div>
 
-  <select id="filterMapelRekap" class="form-select form-select-sm w-auto">
-    <option value="">-- Pilih Mata Pelajaran / Ujian --</option>
-  </select>
+  <div class="col-md-5">
+    <label for="cariDropdownMapelRekap" class="form-label small fw-bold mb-1">Cari Mapel / Ujian:</label>
+    <div class="input-group input-group-sm mb-1">
+      <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+      <input
+        type="text"
+        id="cariDropdownMapelRekap"
+        class="form-control"
+        placeholder="Ketik mapel atau ujian (mis. Seni Budaya)..."
+        autocomplete="off"
+      >
+      <button type="button" id="btnResetMapelRekap" class="btn btn-outline-secondary" title="Reset mapel/ujian">
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
+    <select id="filterMapelRekap" class="form-select form-select-sm">
+      <option value="">-- Pilih Mata Pelajaran / Ujian --</option>
+    </select>
+  </div>
 
-  <div class="input-group input-group-sm" style="max-width: 280px;">
-    <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
-    <input
-      type="text"
-      id="cariRekapNilai"
-      class="form-control"
-      placeholder="Cari nama, NISN, atau ujian..."
-      autocomplete="off"
-    >
-    <button type="button" id="btnResetCariRekap" class="btn btn-outline-secondary" title="Bersihkan pencarian">
-      <i class="bi bi-x-lg"></i>
-    </button>
+  <div class="col-md-4">
+    <label for="cariRekapNilai" class="form-label small fw-bold mb-1">Cari Nama / NISN:</label>
+    <div class="input-group input-group-sm">
+      <span class="input-group-text bg-white"><i class="bi bi-person-search"></i></span>
+      <input
+        type="text"
+        id="cariRekapNilai"
+        class="form-control"
+        placeholder="Ketik nama siswa atau NISN..."
+        autocomplete="off"
+      >
+      <button type="button" id="btnResetCariRekap" class="btn btn-outline-secondary" title="Reset pencarian">
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
   </div>
 </div>
 
